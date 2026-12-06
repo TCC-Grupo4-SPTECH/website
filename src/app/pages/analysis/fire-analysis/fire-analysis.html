@@ -1,0 +1,146 @@
+<section class="dashboard" aria-labelledby="analysis-title">
+  <div class="dashboard__heading">
+    <div>
+      <h1 id="analysis-title">Influência das queimadas</h1>
+      <p class="dashboard__intro">Como os focos de calor se relacionam com os registros de arara-azul nas câmeras monitoradas.</p>
+    </div>
+    <nav class="analysis-tabs" aria-label="Análises ambientais">
+      <a class="analysis-tabs__link" routerLink="/analises/queimadas" routerLinkActive="analysis-tabs__link--active">Queimadas</a>
+      <a class="analysis-tabs__link" routerLink="/analises/desmatamento" routerLinkActive="analysis-tabs__link--active">Desmatamento</a>
+    </nav>
+  </div>
+
+  <p class="mock-banner" role="note"><b>PROTÓTIPO</b> Todos os números desta tela são simulados, só para validar o layout e as análises.</p>
+
+  <div class="filters" role="group" aria-label="Filtros da análise">
+    <label>Ano
+      <select (change)="onYearChange($event)">
+        @for (y of years; track y) {
+          <option [value]="y" [selected]="y === year()">{{ y }}</option>
+        }
+      </select>
+    </label>
+    <label>Raio ao redor da câmera
+      <select (change)="onRadiusChange($event)">
+        @for (r of radii; track r) {
+          <option [value]="r" [selected]="r === radiusKm()">{{ r }} km</option>
+        }
+      </select>
+    </label>
+    <span class="filters__status" role="status">
+      @if (isLoading()) { Atualizando análise… } @else if (loadFailed()) { Não foi possível carregar a análise. } @else { Fonte prevista: focos de calor (INPE/NASA FIRMS) × avistamentos }
+    </span>
+  </div>
+
+  <div class="dashboard__overview">
+    <article class="map-card">
+      <div class="card-heading">
+        <p class="card-heading__label">Focos de calor × câmeras</p>
+        <div class="map-card__legend" aria-label="Legenda do mapa">
+          <span><i class="legend-dot legend-dot--fire"></i>Focos de calor</span>
+          <span><i class="legend-dot legend-dot--macaw"></i>Câmeras</span>
+          <span><i class="legend-ring"></i>Raio de análise</span>
+        </div>
+      </div>
+      <p class="map-card__loading" aria-live="polite">
+        @if (data(); as d) { {{ d.hotspots.length }} focos em {{ year() }} · {{ d.cameras.length }} câmeras }
+      </p>
+      <div class="map-container">
+        <div #mapElement class="map" aria-label="Mapa com focos de calor e câmeras monitoradas"></div>
+        @if (isLoading() && !data()) {
+          <div class="map-loading" role="status" aria-live="polite">
+            <span class="map-loading__spinner" aria-hidden="true"></span>
+            <strong>Carregando focos de calor</strong>
+          </div>
+        } @else if (loadFailed()) {
+          <div class="map-loading map-loading--error" role="alert">
+            <strong>Não foi possível carregar os focos</strong>
+            <button type="button" (click)="load()">Tentar novamente</button>
+          </div>
+        }
+      </div>
+    </article>
+
+    <div class="kpis">
+      @if (data(); as d) {
+        @for (kpi of d.kpis; track kpi.label) {
+          <article class="kpi-card">
+            <p>{{ kpi.label }}</p>
+            <strong [class.kpi-card__value--alert]="kpi.tone === 'alert'" [class.kpi-card__value--positive]="kpi.tone === 'positive'">{{ kpi.value }}</strong>
+            <span>{{ kpi.hint }}</span>
+          </article>
+        }
+      } @else {
+        @for (item of placeholders; track item) {
+          <article class="kpi-card kpi-card--skeleton"><p>CARREGANDO</p><strong>—</strong><span>buscando indicadores</span></article>
+        }
+      }
+    </div>
+  </div>
+
+  <article class="chart-card chart-card--spaced" aria-labelledby="monthly-title">
+    <div class="card-heading">
+      <div>
+        <p class="card-heading__label">FOGO × REGISTROS NO TEMPO</p>
+        <h2 id="monthly-title">Focos de calor e avistamentos por mês</h2>
+      </div>
+    </div>
+    <p class="chart-card__status">Os avistamentos tendem a cair um mês depois do pico de focos · faixa sombreada: temporada de fogo</p>
+    <div class="analysis-chart" [attr.aria-busy]="isLoading()">
+      <canvas #monthlyCanvas role="img" aria-label="Barras de focos de calor por mês e linhas de avistamentos do ano selecionado e do ano anterior"></canvas>
+    </div>
+  </article>
+
+  <div class="chart-grid">
+    <article class="chart-card" aria-labelledby="event-title">
+      <p class="card-heading__label">ANTES × DEPOIS DO FOGO</p>
+      <h2 id="event-title">O que acontece nas semanas após o primeiro foco</h2>
+      <p class="chart-card__status">Média das câmeras com foco a até 10 km · 100 = média das 8 semanas anteriores</p>
+      <div class="analysis-chart" [attr.aria-busy]="isLoading()">
+        <canvas #eventCanvas role="img" aria-label="Índice de avistamentos nas semanas antes e depois do primeiro foco de calor"></canvas>
+      </div>
+    </article>
+
+    <article class="chart-card" aria-labelledby="distance-title">
+      <p class="card-heading__label">DISTÂNCIA DO FOGO</p>
+      <h2 id="distance-title">Quanto mais perto do fogo, menos registros</h2>
+      <p class="chart-card__status">Avistamentos por 100 câmeras-dia, pela distância ao foco de calor mais próximo</p>
+      <div class="analysis-chart" [attr.aria-busy]="isLoading()">
+        <canvas #distanceCanvas role="img" aria-label="Avistamentos por 100 câmeras-dia segundo a distância ao foco de calor mais próximo"></canvas>
+      </div>
+    </article>
+  </div>
+
+  <div class="analysis-bottom">
+    <article class="chart-card" aria-labelledby="table-title">
+      <div class="card-heading">
+        <div>
+          <p class="card-heading__label">CÂMERAS MAIS EXPOSTAS</p>
+          <h2 id="table-title">Impacto por câmera</h2>
+        </div>
+        <div class="card-heading__actions"><button type="button" (click)="exportCsv()" [disabled]="!data()">Exportar CSV</button></div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Câmera</th>
+              @for (column of data()?.table?.columns ?? []; track column) { <th scope="col">{{ column }}</th> }
+              <th scope="col">Situação</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of data()?.table?.rows ?? []; track row.camera) {
+              <tr>
+                <th scope="row">{{ row.camera }}</th>
+                @for (cell of row.cells; track $index) { <td>{{ cell }}</td> }
+                <td><span class="pill pill--{{ row.status }}">{{ row.statusLabel }}</span></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </article>
+
+  </div>
+</section>

@@ -1,0 +1,145 @@
+<section class="dashboard" aria-labelledby="analysis-title">
+  <div class="dashboard__heading">
+    <div>
+      <h1 id="analysis-title">Influência do desmatamento</h1>
+      <p class="dashboard__intro">Como a perda de vegetação no entorno se relaciona com os registros de arara-azul nas câmeras monitoradas.</p>
+    </div>
+    <nav class="analysis-tabs" aria-label="Análises ambientais">
+      <a class="analysis-tabs__link" routerLink="/analises/queimadas" routerLinkActive="analysis-tabs__link--active">Queimadas</a>
+      <a class="analysis-tabs__link" routerLink="/analises/desmatamento" routerLinkActive="analysis-tabs__link--active">Desmatamento</a>
+    </nav>
+  </div>
+
+  <p class="mock-banner" role="note"><b>PROTÓTIPO</b> Todos os números desta tela são simulados, só para validar o layout e as análises.</p>
+
+  <div class="filters" role="group" aria-label="Filtros da análise">
+    <label>Raio ao redor da câmera
+      <select (change)="onRadiusChange($event)">
+        @for (r of radii; track r) {
+          <option [value]="r" [selected]="r === radiusKm()">{{ r }} km</option>
+        }
+      </select>
+    </label>
+    <label>Mostrar no mapa desde
+      <select (change)="onSinceYearChange($event)">
+        @for (y of sinceYears; track y) {
+          <option [value]="y" [selected]="y === sinceYear()">{{ y }}</option>
+        }
+      </select>
+    </label>
+    <span class="filters__status" role="status">
+      @if (isLoading()) { Atualizando análise… } @else if (loadFailed()) { Não foi possível carregar a análise. } @else { Fonte prevista: polígonos de desmatamento (S3) × avistamentos }
+    </span>
+  </div>
+
+  <div class="dashboard__overview">
+    <article class="map-card">
+      <div class="card-heading">
+        <p class="card-heading__label">Desmatamento × câmeras</p>
+        <div class="map-card__legend" aria-label="Legenda do mapa">
+          <span><i class="legend-ramp"></i>Ano do desmatamento (antigo → recente)</span>
+          <span><i class="legend-dot legend-dot--macaw"></i>Câmeras</span>
+          <span><i class="legend-ring"></i>Raio de análise</span>
+        </div>
+      </div>
+      <p class="map-card__loading" aria-live="polite">
+        @if (data()) { {{ visiblePolygons() }} áreas desmatadas desde {{ sinceYear() }} }
+      </p>
+      <div class="map-container">
+        <div #mapElement class="map" aria-label="Mapa com áreas desmatadas e câmeras monitoradas"></div>
+        @if (isLoading() && !data()) {
+          <div class="map-loading" role="status" aria-live="polite">
+            <span class="map-loading__spinner" aria-hidden="true"></span>
+            <strong>Carregando áreas desmatadas</strong>
+          </div>
+        } @else if (loadFailed()) {
+          <div class="map-loading map-loading--error" role="alert">
+            <strong>Não foi possível carregar o desmatamento</strong>
+            <button type="button" (click)="load()">Tentar novamente</button>
+          </div>
+        }
+      </div>
+    </article>
+
+    <div class="kpis">
+      @if (data(); as d) {
+        @for (kpi of d.kpis; track kpi.label) {
+          <article class="kpi-card">
+            <p>{{ kpi.label }}</p>
+            <strong [class.kpi-card__value--alert]="kpi.tone === 'alert'" [class.kpi-card__value--positive]="kpi.tone === 'positive'">{{ kpi.value }}</strong>
+            <span>{{ kpi.hint }}</span>
+          </article>
+        }
+      } @else {
+        @for (item of placeholders; track item) {
+          <article class="kpi-card kpi-card--skeleton"><p>CARREGANDO</p><strong>—</strong><span>buscando indicadores</span></article>
+        }
+      }
+    </div>
+  </div>
+
+  <article class="chart-card chart-card--spaced" aria-labelledby="yearly-title">
+    <div class="card-heading">
+      <div>
+        <p class="card-heading__label">EVOLUÇÃO ANUAL</p>
+        <h2 id="yearly-title">Área desmatada e taxa de avistamentos</h2>
+      </div>
+    </div>
+    <p class="chart-card__status">A taxa é normalizada por câmeras-dia, então não sobe só porque entraram câmeras novas · passe o mouse para ver o % fora do habitat</p>
+    <div class="analysis-chart" [attr.aria-busy]="isLoading()">
+      <canvas #yearlyCanvas role="img" aria-label="Barras de hectares desmatados por ano e linha da taxa de avistamentos por 100 câmeras-dia"></canvas>
+    </div>
+  </article>
+
+  <div class="chart-grid">
+    <article class="chart-card" aria-labelledby="distance-title">
+      <p class="card-heading__label">DISTÂNCIA DA BORDA</p>
+      <h2 id="distance-title">Registros aumentam longe do desmatamento</h2>
+      <p class="chart-card__status">Avistamentos por 100 câmeras-dia, pela distância ao desmatamento mais próximo</p>
+      <div class="analysis-chart" [attr.aria-busy]="isLoading()">
+        <canvas #distanceCanvas role="img" aria-label="Avistamentos por 100 câmeras-dia segundo a distância à borda do desmatamento"></canvas>
+      </div>
+    </article>
+
+    <article class="chart-card" aria-labelledby="scatter-title">
+      <p class="card-heading__label">COMPARAÇÃO ENTRE CÂMERAS</p>
+      <h2 id="scatter-title">Mais desmatamento no entorno, menos registros</h2>
+      <p class="chart-card__status">Cada ponto é uma câmera · linha tracejada: tendência linear</p>
+      <div class="analysis-chart" [attr.aria-busy]="isLoading()">
+        <canvas #scatterCanvas role="img" aria-label="Dispersão entre porcentagem de área desmatada e avistamentos por câmera"></canvas>
+      </div>
+    </article>
+  </div>
+
+  <div class="analysis-bottom">
+    <article class="chart-card" aria-labelledby="table-title">
+      <div class="card-heading">
+        <div>
+          <p class="card-heading__label">CÂMERAS MAIS IMPACTADAS</p>
+          <h2 id="table-title">Impacto por câmera</h2>
+        </div>
+        <div class="card-heading__actions"><button type="button" (click)="exportCsv()" [disabled]="!data()">Exportar CSV</button></div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Câmera</th>
+              @for (column of data()?.table?.columns ?? []; track column) { <th scope="col">{{ column }}</th> }
+              <th scope="col">Situação</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of data()?.table?.rows ?? []; track row.camera) {
+              <tr>
+                <th scope="row">{{ row.camera }}</th>
+                @for (cell of row.cells; track $index) { <td>{{ cell }}</td> }
+                <td><span class="pill pill--{{ row.status }}">{{ row.statusLabel }}</span></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </article>
+  </div>
+</section>
