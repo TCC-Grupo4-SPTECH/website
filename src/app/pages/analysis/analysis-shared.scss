@@ -78,6 +78,20 @@ h2 {
   letter-spacing: 0.1em;
 }
 
+.source-note {
+  margin: 0 0 1rem;
+  padding: 0.6rem 0.85rem;
+  color: #a9c98d;
+  background: #102016;
+  border: 1px solid #2f5a3a;
+  border-radius: 0.4rem;
+  font-size: 0.75rem;
+}
+.source-note b {
+  margin-right: 0.5rem;
+  letter-spacing: 0.1em;
+}
+
 /* Filtros */
 .filters {
   display: flex;
@@ -106,10 +120,40 @@ h2 {
   border-radius: 0.25rem;
   font: 0.8rem var(--avidata-font-display);
 }
+.filters__retry {
+  margin-left: 0.5rem;
+  color: var(--avidata-accent-light);
+  background: transparent;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
 .filters__status {
   margin-left: auto;
   color: var(--avidata-text-muted);
   font-size: 0.72rem;
+}
+.selection-note {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0 0 1rem;
+  padding: 0.55rem 0.8rem;
+  color: var(--avidata-text-muted);
+  background: #0d1811;
+  border: 1px solid #30533a;
+  font-size: 0.75rem;
+}
+.selection-note strong {
+  color: var(--avidata-text);
+}
+.selection-note button {
+  margin-left: auto;
+  color: var(--avidata-accent-light);
+  background: transparent;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 /* Cards */
@@ -368,6 +412,14 @@ td:last-child {
 tbody th {
   color: var(--avidata-text);
   font-weight: 600;
+}
+.analysis-table-row {
+  cursor: pointer;
+}
+.analysis-table-row:hover,
+.analysis-table-row:focus-visible {
+  background: #18291d;
+  outline: none;
 }
 td {
   color: #d6d9c9;

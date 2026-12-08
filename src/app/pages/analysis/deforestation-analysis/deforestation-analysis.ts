@@ -2,7 +2,10 @@ import { AfterViewInit, Component, ElementRef, OnDestroy, ViewChild, inject, sig
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import * as L from 'leaflet';
 import { Chart, ChartConfiguration } from 'chart.js';
-import { AnalysisMockService, DeforestationAnalysis } from '../../../core/services/analysis-mock.service';
+import { DeforestationAnalysis, DeforestationAnalysisService } from '../../../core/services/deforestation-analysis.service';
+import type { AnalysisCamera, AnalysisKpi } from '../../../core/services/analysis.types';
+import { MacawFeature, MacawGeoJsonService } from '../../../core/services/macaw-geojson.service';
+import { SightingFeature, SightingFeatureCollection, SightingGeoJsonService } from '../../../core/services/sighting-geojson.service';
 import {
   COLORS,
   LEGEND_LABELS,
@@ -12,9 +15,9 @@ import {
   numberFormat,
 } from '../../../core/shared/analysis-theme';
 
-/** Cor do polígono pelo ano: mais antigo = marrom escuro, mais recente = laranja vivo. */
+/** Cor do polígono pelo ano da última detecção: mais antigo = marrom escuro, mais recente = laranja vivo. */
 function colorForYear(year: number, firstYear: number, lastYear: number): string {
-  const ratio = lastYear === firstYear ? 1 : (year - firstYear) / (lastYear - firstYear);
+  const ratio = lastYear === firstYear ? 1 : Math.max(0, Math.min(1, (year - firstYear) / (lastYear - firstYear)));
   const from = [122, 74, 53];
   const to = [255, 140, 80];
   const [r, g, b] = from.map((channel, index) => Math.round(channel + ((to[index] ?? channel) - channel) * ratio));
@@ -34,34 +37,60 @@ export class DeforestationAnalysisPage implements AfterViewInit, OnDestroy {
   @ViewChild('scatterCanvas') private readonly scatterCanvas?: ElementRef<HTMLCanvasElement>;
 
   protected readonly radii = [1, 5, 10];
-  protected readonly sinceYears = [2019, 2022, 2024, 2026];
+  /** Filtro do mapa pelo ano da última detecção (`ano_final`) de cada polígono. */
+  protected readonly sinceYears = [
+    { value: 0, label: 'Todos' },
+    { value: 2016, label: '2016' },
+    { value: 2020, label: '2020' },
+    { value: 2023, label: '2023' },
+    { value: 2025, label: '2025' },
+  ];
   protected readonly radiusKm = signal(5);
-  protected readonly sinceYear = signal(2019);
+  protected readonly sinceYear = signal(0);
   protected readonly data = signal<DeforestationAnalysis | null>(null);
+  protected readonly selectedCamera = signal<AnalysisCamera | null>(null);
+  protected readonly selectedBand = signal<string | null>(null);
   protected readonly isLoading = signal(true);
   protected readonly loadFailed = signal(false);
+  protected readonly isLoadingPolygons = signal(true);
+  protected readonly polygonsFailed = signal(false);
   protected readonly visiblePolygons = signal(0);
   protected readonly placeholders = [1, 2, 3, 4, 5, 6];
 
-  private readonly service = inject(AnalysisMockService);
+  private readonly analysisService = inject(DeforestationAnalysisService);
+  private readonly macawGeoJsonService = inject(MacawGeoJsonService);
+  private readonly geoJsonService = inject(SightingGeoJsonService);
   private charts: Chart[] = [];
   private map?: L.Map;
-  private overlay?: L.LayerGroup;
+  private renderer?: L.Renderer;
+  private polygonLayer?: L.GeoJSON;
+  private cameraLayer?: L.LayerGroup;
+  private macawLayer?: L.LayerGroup;
+  private readonly cameraMarkers = new Map<string, L.CircleMarker>();
+  private readonly macawMarkers = new Map<string, L.CircleMarker>();
+  private collection?: SightingFeatureCollection;
+  private yearRange = { min: 2001, max: 2025 };
   private hasFittedMap = false;
   private requestId = 0;
+  private drawToken = 0;
   private destroyed = false;
 
   ngAfterViewInit(): void {
     const container = this.mapElement?.nativeElement;
     if (container) {
       this.map = createBaseMap(container);
-      this.overlay = L.layerGroup().addTo(this.map);
+      this.renderer = L.canvas({ padding: 0.2 });
+      this.cameraLayer = L.layerGroup().addTo(this.map);
+      this.macawLayer = L.layerGroup().addTo(this.map);
     }
     void this.load();
+    void this.loadPolygons();
+    void this.loadMacaws();
   }
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    this.drawToken++;
     this.charts.forEach((chart) => chart.destroy());
     this.map?.remove();
   }
@@ -71,11 +100,10 @@ export class DeforestationAnalysisPage implements AfterViewInit, OnDestroy {
     void this.load();
   }
 
-  /** O filtro de ano só afeta o mapa, então não precisa recarregar os dados. */
+  /** O filtro de ano só afeta o mapa: redesenha os polígonos sem chamar a API. */
   protected onSinceYearChange(event: Event): void {
     this.sinceYear.set(Number((event.target as HTMLSelectElement).value));
-    const data = this.data();
-    if (data) this.renderMap(data);
+    void this.drawPolygons();
   }
 
   protected exportCsv(): void {
@@ -88,24 +116,135 @@ export class DeforestationAnalysisPage implements AfterViewInit, OnDestroy {
     );
   }
 
+  protected formatNumber(value: number): string {
+    return new Intl.NumberFormat('pt-BR').format(value);
+  }
+
+  protected hasHabitatSeries(data: DeforestationAnalysis): boolean {
+    return data.yearly.some((item) => item.outsideHabitatPct !== null);
+  }
+
+  protected visibleKpis(data: DeforestationAnalysis): AnalysisKpi[] {
+    const camera = this.selectedCamera();
+    if (camera) {
+      return [
+        { label: 'DESMATAMENTO NO ENTORNO', value: `${numberFormat.format(camera.percent ?? 0)}%`, hint: `área desmatada no raio de ${data.radiusKm} km`, tone: camera.percent !== undefined && camera.percent >= 15 ? 'alert' : 'neutral' },
+        { label: 'AVISTAMENTOS NO LOCAL', value: numberFormat.format(camera.sightings ?? 0), hint: 'registros associados a este local', tone: 'neutral' },
+        { label: 'DISTÂNCIA MAIS PRÓXIMA', value: `${numberFormat.format(camera.distanceKm ?? 0)} km`, hint: camera.distanceBand ?? 'faixa de proximidade', tone: 'neutral' },
+        ...(camera.outsideHabitatPct === null || camera.outsideHabitatPct === undefined
+          ? []
+          : [{ label: 'FORA DO HABITAT', value: `${numberFormat.format(camera.outsideHabitatPct)}%`, hint: 'registros deste local fora do habitat', tone: 'alert' as const }]),
+      ];
+    }
+
+    const band = this.selectedBand();
+    if (band) {
+      const cameras = data.cameras.filter((item) => item.distanceBand === band);
+      const sightings = cameras.reduce((total, item) => total + (item.sightings ?? 0), 0);
+      const averagePercent = cameras.length ? cameras.reduce((total, item) => total + (item.percent ?? 0), 0) / cameras.length : 0;
+      return [
+        { label: 'FAIXA SELECIONADA', value: band, hint: `${cameras.length} locais nesta faixa`, tone: 'neutral' },
+        { label: 'AVISTAMENTOS NA FAIXA', value: numberFormat.format(sightings), hint: 'registros dos locais enquadrados', tone: 'neutral' },
+        { label: 'DESMATAMENTO MÉDIO', value: `${numberFormat.format(averagePercent)}%`, hint: `média no raio de ${data.radiusKm} km`, tone: averagePercent >= 15 ? 'alert' : 'neutral' },
+      ];
+    }
+
+    return data.kpis;
+  }
+
+  protected selectCamera(cameraId: string): void {
+    const data = this.data();
+    const camera = data?.cameras.find((item) => item.id === cameraId);
+    if (!data || !camera) return;
+    this.selectedCamera.set(camera);
+    this.selectedBand.set(null);
+    this.renderCameras(data);
+    this.focusCamera(camera.id, data);
+  }
+
+  protected clearSelection(): void {
+    this.selectedCamera.set(null);
+    this.selectedBand.set(null);
+    const data = this.data();
+    if (data) {
+      this.hasFittedMap = false;
+      this.renderCameras(data);
+    }
+  }
+
   protected async load(): Promise<void> {
     const request = ++this.requestId;
     this.isLoading.set(true);
     this.loadFailed.set(false);
 
     try {
-      const data = await this.service.getDeforestationAnalysis({ radiusKm: this.radiusKm() });
+      const data = await this.analysisService.getAnalysis(this.radiusKm());
       if (this.destroyed || request !== this.requestId) return;
       this.data.set(data);
-      this.renderYearly(data);
+      this.selectedCamera.set(null);
+      this.selectedBand.set(null);
+      if (this.hasHabitatSeries(data)) {
+        // O canvas é criado pelo @if depois da atualização do sinal.
+        setTimeout(() => {
+          if (!this.destroyed && request === this.requestId) this.renderYearly(data);
+        });
+      }
       this.renderDistance(data);
       this.renderScatter(data);
-      this.renderMap(data);
+      this.renderCameras(data);
     } catch {
       if (!this.destroyed && request === this.requestId) this.loadFailed.set(true);
     } finally {
       if (!this.destroyed && request === this.requestId) this.isLoading.set(false);
     }
+  }
+
+  /** Baixa o GeoJSON do S3 (mesmo caminho da dashboard principal: URL assinada + Web Worker). */
+  protected async loadPolygons(): Promise<void> {
+    this.isLoadingPolygons.set(true);
+    this.polygonsFailed.set(false);
+
+    try {
+      const collection = await this.geoJsonService.getSightingsGeoJson();
+      if (this.destroyed) return;
+      this.collection = collection;
+      const years = collection.features.flatMap((feature) => feature.properties.ano_final ?? []);
+      if (years.length) this.yearRange = { min: years.reduce((a, b) => Math.min(a, b)), max: years.reduce((a, b) => Math.max(a, b)) };
+      await this.drawPolygons();
+    } catch {
+      if (!this.destroyed) this.polygonsFailed.set(true);
+    } finally {
+      if (!this.destroyed) this.isLoadingPolygons.set(false);
+    }
+  }
+
+  /** Desenha em lotes para não travar a tela com ~11 mil polígonos. */
+  private async drawPolygons(): Promise<void> {
+    if (!this.map || !this.collection) return;
+    const token = ++this.drawToken;
+
+    this.polygonLayer?.remove();
+    const layer = L.geoJSON(undefined, {
+      interactive: false,
+      style: (feature) => this.polygonStyle(feature as SightingFeature),
+    }).addTo(this.map);
+    layer.bringToBack();
+    this.polygonLayer = layer;
+
+    const features = this.collection.features.filter((feature) => (feature.properties.ano_final ?? 0) >= this.sinceYear());
+    this.visiblePolygons.set(features.length);
+
+    const batchSize = 500;
+    for (let index = 0; index < features.length; index += batchSize) {
+      if (this.destroyed || token !== this.drawToken) return;
+      layer.addData({ type: 'FeatureCollection', features: features.slice(index, index + batchSize) } as SightingFeatureCollection);
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    }
+  }
+
+  private polygonStyle(feature: SightingFeature): L.PathOptions {
+    const color = colorForYear(feature.properties.ano_final ?? this.yearRange.min, this.yearRange.min, this.yearRange.max);
+    return { color, weight: 0.6, fillColor: color, fillOpacity: 0.55, renderer: this.renderer };
   }
 
   private replaceChart(canvas: ElementRef<HTMLCanvasElement> | undefined, config: ChartConfiguration): void {
@@ -124,23 +263,24 @@ export class DeforestationAnalysisPage implements AfterViewInit, OnDestroy {
         datasets: [
           {
             type: 'bar',
-            label: 'Área desmatada (ha)',
-            data: data.yearly.map((item) => item.hectares),
-            backgroundColor: 'rgba(207, 96, 67, 0.6)',
-            borderColor: COLORS.deforest,
+            label: 'Avistamentos no ano',
+            data: data.yearly.map((item) => item.sightings),
+            backgroundColor: 'rgba(216, 157, 40, 0.6)',
+            borderColor: COLORS.amber,
             borderWidth: 1,
             yAxisID: 'y',
             order: 2,
           },
           {
             type: 'line',
-            label: 'Avistamentos por 100 câmeras-dia',
-            data: data.yearly.map((item) => item.rate),
-            borderColor: COLORS.amber,
-            backgroundColor: COLORS.amber,
+            label: '% fora do habitat',
+            data: data.yearly.map((item) => item.outsideHabitatPct),
+            borderColor: COLORS.deforest,
+            backgroundColor: COLORS.deforest,
             borderWidth: 3,
             pointRadius: 4,
             tension: 0.3,
+            spanGaps: true,
             yAxisID: 'y1',
             order: 1,
           },
@@ -150,32 +290,21 @@ export class DeforestationAnalysisPage implements AfterViewInit, OnDestroy {
         responsive: true,
         maintainAspectRatio: false,
         interaction: { mode: 'index', intersect: false },
-        plugins: {
-          legend: { labels: LEGEND_LABELS },
-          tooltip: {
-            callbacks: {
-              afterBody: (items) => {
-                const year = data.yearly[items[0]?.dataIndex ?? 0];
-                return year ? `Fora do habitat: ${numberFormat.format(year.outsideHabitatPct)}%` : '';
-              },
-            },
-          },
-        },
+        plugins: { legend: { labels: LEGEND_LABELS } },
         scales: {
           x: { ticks: TICKS, grid: { color: COLORS.grid } },
           y: {
             position: 'left',
             beginAtZero: true,
-            title: { display: true, text: 'Hectares desmatados no ano', color: COLORS.muted },
-            ticks: TICKS,
+            title: { display: true, text: 'Avistamentos', color: COLORS.muted },
+            ticks: { ...TICKS, precision: 0 },
             grid: { color: COLORS.gridStrong },
           },
           y1: {
             position: 'right',
-            min: 0,
-            max: 6,
-            title: { display: true, text: 'Avist. / 100 câmeras-dia', color: COLORS.muted },
-            ticks: TICKS,
+            beginAtZero: true,
+            title: { display: true, text: '% fora do habitat', color: COLORS.muted },
+            ticks: { ...TICKS, callback: (value) => `${value}%` },
             grid: { drawOnChartArea: false },
           },
         },
@@ -190,8 +319,8 @@ export class DeforestationAnalysisPage implements AfterViewInit, OnDestroy {
         labels: data.byDistance.map((item) => item.band),
         datasets: [
           {
-            label: 'Avistamentos por 100 câmeras-dia',
-            data: data.byDistance.map((item) => item.rate),
+            label: '% dos avistamentos',
+            data: data.byDistance.map((item) => item.share),
             backgroundColor: ['#8a3f2b', '#cf6043', '#d9803a', '#d89d28', '#a6ad96', '#78a7a0'],
             borderWidth: 0,
           },
@@ -200,11 +329,17 @@ export class DeforestationAnalysisPage implements AfterViewInit, OnDestroy {
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        onClick: (_event, elements) => {
+          const element = elements[0];
+          const band = element ? data.byDistance[element.index]?.band : undefined;
+          if (band) this.selectDistanceBand(band, data);
+        },
         plugins: {
           legend: { display: false },
           tooltip: {
             callbacks: {
-              afterLabel: (context) => `n = ${numberFormat.format(data.byDistance[context.dataIndex]?.cameraDays ?? 0)} câmeras-dia`,
+              label: (context) => `${numberFormat.format(Number(context.parsed.y))}% dos avistamentos`,
+              afterLabel: (context) => `${numberFormat.format(data.byDistance[context.dataIndex]?.count ?? 0)} registros`,
             },
           },
         },
@@ -216,8 +351,8 @@ export class DeforestationAnalysisPage implements AfterViewInit, OnDestroy {
           },
           y: {
             beginAtZero: true,
-            title: { display: true, text: 'Avist. / 100 câmeras-dia', color: COLORS.muted },
-            ticks: TICKS,
+            title: { display: true, text: '% dos avistamentos', color: COLORS.muted },
+            ticks: { ...TICKS, callback: (value) => `${value}%` },
             grid: { color: COLORS.gridStrong },
           },
         },
@@ -227,9 +362,14 @@ export class DeforestationAnalysisPage implements AfterViewInit, OnDestroy {
 
   private renderScatter(data: DeforestationAnalysis): void {
     const xs = data.scatter.map((point) => point.x);
-    const minX = Math.min(...xs);
-    const maxX = Math.max(...xs);
-    const { slope, intercept } = data.regression;
+    const ys = data.scatter.map((point) => point.y);
+    const minX = xs.length ? xs.reduce((a, b) => Math.min(a, b)) : 0;
+    const maxX = xs.length ? xs.reduce((a, b) => Math.max(a, b)) : 0;
+    // Com um registro por câmera, todos os pontos têm y = 1. Mantemos 0–2
+    // para que esse valor fique no centro, em vez de colado no topo do gráfico.
+    const maxY = ys.length ? ys.reduce((a, b) => Math.max(a, b)) : 0;
+    const yAxisMax = Math.max(2, Math.ceil(maxY * 1.2));
+    const regression = data.regression;
 
     this.replaceChart(this.scatterCanvas, {
       type: 'scatter',
@@ -248,10 +388,12 @@ export class DeforestationAnalysisPage implements AfterViewInit, OnDestroy {
           {
             type: 'line',
             label: 'Tendência',
-            data: [
-              { x: minX, y: intercept + slope * minX },
-              { x: maxX, y: intercept + slope * maxX },
-            ],
+            data: regression
+              ? [
+                  { x: minX, y: regression.intercept + regression.slope * minX },
+                  { x: maxX, y: regression.intercept + regression.slope * maxX },
+                ]
+              : [],
             borderColor: COLORS.amber,
             borderDash: [6, 4],
             borderWidth: 2,
@@ -262,6 +404,11 @@ export class DeforestationAnalysisPage implements AfterViewInit, OnDestroy {
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        onClick: (_event, elements) => {
+          const element = elements.find((item) => item.datasetIndex === 0);
+          const point = element ? data.scatter[element.index] : undefined;
+          if (point) this.selectCamera(point.camera);
+        },
         plugins: {
           legend: { labels: LEGEND_LABELS },
           tooltip: {
@@ -269,21 +416,22 @@ export class DeforestationAnalysisPage implements AfterViewInit, OnDestroy {
             callbacks: {
               label: (context) => {
                 const point = data.scatter[context.dataIndex];
-                return point ? `${point.camera}: ${numberFormat.format(point.x)}% desmatado · ${numberFormat.format(point.y)} avist./100 câm.-dia` : '';
+                return point ? `${point.camera}: ${numberFormat.format(point.x)}% desmatado · ${numberFormat.format(point.y)} avistamentos` : '';
               },
             },
           },
         },
         scales: {
           x: {
-            title: { display: true, text: `% da área desmatada em ${this.radiusKm()} km`, color: COLORS.muted },
+            title: { display: true, text: `% da área desmatada em ${data.radiusKm} km`, color: COLORS.muted },
             ticks: TICKS,
             grid: { color: COLORS.grid },
           },
           y: {
             min: 0,
-            title: { display: true, text: 'Avist. / 100 câmeras-dia', color: COLORS.muted },
-            ticks: TICKS,
+            max: yAxisMax,
+            title: { display: true, text: 'Avistamentos registrados', color: COLORS.muted },
+            ticks: { ...TICKS, precision: 0, stepSize: 1 },
             grid: { color: COLORS.gridStrong },
           },
         },
@@ -291,48 +439,124 @@ export class DeforestationAnalysisPage implements AfterViewInit, OnDestroy {
     });
   }
 
-  private renderMap(data: DeforestationAnalysis): void {
-    if (!this.map || !this.overlay) return;
-    this.overlay.clearLayers();
+  private renderCameras(data: DeforestationAnalysis): void {
+    if (!this.map || !this.cameraLayer) return;
+    this.cameraLayer.clearLayers();
+    this.cameraMarkers.clear();
+    const cameras = this.selectedBand()
+      ? data.cameras.filter((camera) => camera.distanceBand === this.selectedBand())
+      : data.cameras;
 
-    const years = data.polygons.map((polygon) => polygon.year);
-    const firstYear = Math.min(...years);
-    const lastYear = Math.max(...years);
-    const visible = data.polygons.filter((polygon) => polygon.year >= this.sinceYear());
-    this.visiblePolygons.set(visible.length);
-
-    for (const polygon of visible) {
-      const color = colorForYear(polygon.year, firstYear, lastYear);
-      L.polygon(polygon.latlngs, { color, weight: 1, fillColor: color, fillOpacity: 0.55 })
-        .bindTooltip(`Desmatamento de ${polygon.year} · ${numberFormat.format(polygon.hectares)} ha`)
-        .addTo(this.overlay);
-    }
-
-    for (const camera of data.cameras) {
+    for (const camera of cameras) {
       L.circle([camera.lat, camera.lon], {
-        radius: this.radiusKm() * 1000,
+        pane: 'markerPane',
+        radius: data.radiusKm * 1000,
         color: '#c8ebff',
         weight: 1.2,
         dashArray: '5 5',
         fillOpacity: 0.04,
         interactive: false,
-      }).addTo(this.overlay);
-      L.circleMarker([camera.lat, camera.lon], {
+      }).addTo(this.cameraLayer);
+      const marker = L.circleMarker([camera.lat, camera.lon], {
+        pane: 'markerPane',
         radius: 6,
         color: '#c8ebff',
         weight: 2,
         fillColor: COLORS.macaw,
         fillOpacity: 0.95,
-      })
-        .bindTooltip(camera.id)
-        .addTo(this.overlay);
+      }).bindTooltip(camera.id).bindPopup(`<strong>Local monitorado</strong><br>${this.escapeHtml(camera.id)}`).addTo(this.cameraLayer);
+      this.cameraMarkers.set(camera.id, marker);
     }
 
-    if (!this.hasFittedMap) {
+    this.updateMacawVisibility(cameras);
+
+    if (!this.hasFittedMap && cameras.length) {
       this.hasFittedMap = true;
-      this.map.fitBounds(L.latLngBounds(data.cameras.map((camera) => [camera.lat, camera.lon] as [number, number])), {
-        padding: [30, 30],
+      this.map.fitBounds(L.latLngBounds(cameras.map((camera) => [camera.lat, camera.lon] as [number, number])), {
+        padding: [40, 40],
+        maxZoom: 9,
       });
     }
+  }
+
+  private selectDistanceBand(band: string, data: DeforestationAnalysis): void {
+    const cameras = data.cameras.filter((item) => item.distanceBand === band);
+    if (!cameras.length || !this.map) return;
+    this.selectedCamera.set(null);
+    this.selectedBand.set(band);
+    this.renderCameras(data);
+    this.map.fitBounds(L.latLngBounds(cameras.map((camera) => [camera.lat, camera.lon] as [number, number])), {
+      padding: [50, 50],
+      maxZoom: 9,
+    });
+  }
+
+  private updateMacawVisibility(cameras: AnalysisCamera[]): void {
+    for (const marker of this.macawMarkers.values()) {
+      const visible = cameras.some((camera) =>
+        marker.getLatLng().distanceTo([camera.lat, camera.lon]) <= 2500,
+      );
+      marker.setStyle({ opacity: visible ? 1 : 0, fillOpacity: visible ? 0.95 : 0 });
+      if (!visible) marker.closePopup();
+    }
+  }
+
+  private async loadMacaws(): Promise<void> {
+    try {
+      const collection = await this.macawGeoJsonService.getMacaws();
+      if (this.destroyed || !this.macawLayer) return;
+
+      for (const feature of collection.features) {
+        const [longitude, latitude] = feature.geometry.coordinates;
+        const marker = L.circleMarker([latitude, longitude], {
+          radius: 5,
+          color: '#c8ebff',
+          weight: 2,
+          fillColor: '#1976d2',
+          fillOpacity: 0.95,
+        }).bindPopup(this.macawPopup(feature), {
+          closeButton: false,
+          offset: [0, -4],
+          className: 'macaw-popup-container',
+        });
+
+        marker.on('mouseover', () => marker.openPopup());
+        marker.on('mouseout', () => marker.closePopup());
+        marker.addTo(this.macawLayer);
+        this.macawMarkers.set(feature.properties.id, marker);
+      }
+    } catch {
+      // O mapa de análise continua utilizável sem a camada de fotos.
+    }
+  }
+
+  private focusCamera(cameraId: string, data: DeforestationAnalysis): void {
+    const camera = data.cameras.find((item) => item.id === cameraId);
+    if (!camera || !this.map) return;
+
+    const location = L.latLng(camera.lat, camera.lon);
+    this.map.flyTo(location, Math.max(this.map.getZoom(), 10), { duration: 0.8 });
+
+    const closestMacaw = [...this.macawMarkers.entries()]
+      .map(([id, marker]) => ({ id, marker, distance: marker.getLatLng().distanceTo(location) }))
+      .sort((a, b) => a.distance - b.distance)[0];
+
+    if (closestMacaw && closestMacaw.distance <= 2500) {
+      closestMacaw.marker.openPopup();
+      return;
+    }
+
+    this.cameraMarkers.get(cameraId)?.openPopup();
+  }
+
+  private macawPopup(feature: MacawFeature): string {
+    const properties = feature.properties;
+    const confidence = `${Math.round(Number(properties.yolo_confidence_avg) * 100)}%`;
+    const detectedAt = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' }).format(new Date(properties.timestamp));
+    return `<article class="macaw-popup"><img src="${this.escapeHtml(properties.urlimg)}" alt="Registro de arara-azul"><div><strong>Arara-azul</strong><span>${this.escapeHtml(properties.qtd_individuos)} indivíduos</span><span>Confiança: ${confidence}</span><span>${detectedAt}</span></div></article>`;
+  }
+
+  private escapeHtml(value: string): string {
+    return value.replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character] ?? character);
   }
 }
