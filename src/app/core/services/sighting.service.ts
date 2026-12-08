@@ -1,12 +1,5 @@
 import { Injectable } from '@angular/core';
 
-export interface SightingSubmission {
-  file: File;
-  latitude: number;
-  longitude: number;
-  date: Date;
-}
-
 interface CameraListResponse {
   cameras: string[];
 }
@@ -145,10 +138,5 @@ export class SightingService {
     }
 
     return payload.urls.map((url) => url.trim());
-  }
-
-  /** Mock stand-in for the real "save sighting" API. */
-  submit(_submission: SightingSubmission): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, 800));
   }
 }
