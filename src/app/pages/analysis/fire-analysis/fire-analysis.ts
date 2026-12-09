@@ -2,7 +2,7 @@ import { AfterViewInit, Component, ElementRef, OnDestroy, ViewChild, inject, sig
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import * as L from 'leaflet';
 import { Chart, ChartConfiguration, Plugin } from 'chart.js';
-import { AnalysisMockService, FireAnalysis } from '../../../core/services/analysis-mock.service';
+import { FireAnalysis, FireAnalysisService } from '../../../core/services/fire-analysis.service';
 import {
   COLORS,
   LEGEND_LABELS,
@@ -36,32 +36,6 @@ const fireSeasonPlugin: Plugin = {
   },
 };
 
-/** Linha vertical na semana 0, o momento do primeiro foco de calor. */
-const firstFirePlugin: Plugin = {
-  id: 'firstFire',
-  afterDatasetsDraw(chart) {
-    const x = chart.scales['x'];
-    if (!x) return;
-    const position = x.getPixelForValue(8);
-    const { top, bottom } = chart.chartArea;
-    const ctx = chart.ctx;
-    ctx.save();
-    ctx.strokeStyle = COLORS.fire;
-    ctx.setLineDash([5, 4]);
-    ctx.beginPath();
-    ctx.moveTo(position, top);
-    ctx.lineTo(position, bottom);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = '#e0a07f';
-    ctx.font = '11px Georgia';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillText(' 1º foco a ≤ 10 km', position, top + 4);
-    ctx.restore();
-  },
-};
-
 @Component({
   selector: 'app-fire-analysis',
   imports: [RouterLink, RouterLinkActive],
@@ -71,19 +45,18 @@ const firstFirePlugin: Plugin = {
 export class FireAnalysisPage implements AfterViewInit, OnDestroy {
   @ViewChild('mapElement') private readonly mapElement?: ElementRef<HTMLDivElement>;
   @ViewChild('monthlyCanvas') private readonly monthlyCanvas?: ElementRef<HTMLCanvasElement>;
-  @ViewChild('eventCanvas') private readonly eventCanvas?: ElementRef<HTMLCanvasElement>;
   @ViewChild('distanceCanvas') private readonly distanceCanvas?: ElementRef<HTMLCanvasElement>;
 
-  protected readonly years = [2026, 2025, 2024];
+  protected readonly years = [2025];
   protected readonly radii = [5, 10, 25];
-  protected readonly year = signal(2026);
+  protected readonly year = signal(2025);
   protected readonly radiusKm = signal(10);
   protected readonly data = signal<FireAnalysis | null>(null);
   protected readonly isLoading = signal(true);
   protected readonly loadFailed = signal(false);
   protected readonly placeholders = [1, 2, 3, 4, 5, 6];
 
-  private readonly service = inject(AnalysisMockService);
+  private readonly service = inject(FireAnalysisService);
   private charts: Chart[] = [];
   private map?: L.Map;
   private overlay?: L.LayerGroup;
@@ -136,7 +109,6 @@ export class FireAnalysisPage implements AfterViewInit, OnDestroy {
       if (this.destroyed || request !== this.requestId) return;
       this.data.set(data);
       this.renderMonthly(data);
-      this.renderEventStudy(data);
       this.renderDistance(data);
       this.renderMap(data);
     } catch {
@@ -224,61 +196,6 @@ export class FireAnalysisPage implements AfterViewInit, OnDestroy {
     });
   }
 
-  private renderEventStudy(data: FireAnalysis): void {
-    const label = (week: number) => (week > 0 ? `+${week}` : String(week));
-    this.replaceChart(this.eventCanvas, {
-      type: 'line',
-      data: {
-        labels: data.eventStudy.map((item) => label(item.week)),
-        datasets: [
-          { label: 'Limite inferior', data: data.eventStudy.map((item) => item.low), borderWidth: 0, pointRadius: 0, fill: false },
-          {
-            label: 'Intervalo de confiança (95%)',
-            data: data.eventStudy.map((item) => item.high),
-            borderWidth: 0,
-            pointRadius: 0,
-            backgroundColor: 'rgba(216, 157, 40, 0.18)',
-            fill: '-1',
-          },
-          {
-            label: 'Índice de avistamentos',
-            data: data.eventStudy.map((item) => item.index),
-            borderColor: COLORS.amber,
-            backgroundColor: COLORS.amber,
-            borderWidth: 3,
-            pointRadius: 3,
-            tension: 0.3,
-            fill: false,
-          },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: { mode: 'index', intersect: false },
-        plugins: {
-          legend: { labels: { ...LEGEND_LABELS, filter: (item) => item.text !== 'Limite inferior' } },
-          tooltip: { filter: (item) => item.dataset.label === 'Índice de avistamentos' },
-        },
-        scales: {
-          x: {
-            title: { display: true, text: 'Semanas desde o primeiro foco', color: COLORS.muted },
-            ticks: TICKS,
-            grid: { color: COLORS.grid },
-          },
-          y: {
-            min: 40,
-            max: 120,
-            title: { display: true, text: 'Índice (100 = média anterior)', color: COLORS.muted },
-            ticks: TICKS,
-            grid: { color: COLORS.gridStrong },
-          },
-        },
-      },
-      plugins: [firstFirePlugin],
-    });
-  }
-
   private renderDistance(data: FireAnalysis): void {
     this.replaceChart(this.distanceCanvas, {
       type: 'bar',
@@ -286,7 +203,7 @@ export class FireAnalysisPage implements AfterViewInit, OnDestroy {
         labels: data.byDistance.map((item) => item.band),
         datasets: [
           {
-            label: 'Avistamentos por 100 câmeras-dia',
+            label: 'Percentual de avistamentos',
             data: data.byDistance.map((item) => item.rate),
             backgroundColor: ['#e0643a', '#d9803a', '#d89d28', '#a6ad96', '#78a7a0'],
             borderWidth: 0,
@@ -300,7 +217,7 @@ export class FireAnalysisPage implements AfterViewInit, OnDestroy {
           legend: { display: false },
           tooltip: {
             callbacks: {
-              afterLabel: (context) => `n = ${numberFormat.format(data.byDistance[context.dataIndex]?.cameraDays ?? 0)} câmeras-dia`,
+              afterLabel: (context) => `n = ${numberFormat.format(data.byDistance[context.dataIndex]?.cameraDays ?? 0)} registros`,
             },
           },
         },
@@ -312,7 +229,7 @@ export class FireAnalysisPage implements AfterViewInit, OnDestroy {
           },
           y: {
             beginAtZero: true,
-            title: { display: true, text: 'Avist. / 100 câmeras-dia', color: COLORS.muted },
+            title: { display: true, text: '% dos avistamentos', color: COLORS.muted },
             ticks: TICKS,
             grid: { color: COLORS.gridStrong },
           },
@@ -357,7 +274,7 @@ export class FireAnalysisPage implements AfterViewInit, OnDestroy {
         .addTo(this.overlay);
     }
 
-    if (!this.hasFittedMap) {
+    if (!this.hasFittedMap && data.cameras.length) {
       this.hasFittedMap = true;
       this.map.fitBounds(L.latLngBounds(data.cameras.map((camera) => [camera.lat, camera.lon] as [number, number])), {
         padding: [30, 30],

@@ -10,8 +10,6 @@
     </nav>
   </div>
 
-  <p class="mock-banner" role="note"><b>PROTÓTIPO</b> Todos os números desta tela são simulados, só para validar o layout e as análises.</p>
-
   <div class="filters" role="group" aria-label="Filtros da análise">
     <label>Ano
       <select (change)="onYearChange($event)">
@@ -28,7 +26,7 @@
       </select>
     </label>
     <span class="filters__status" role="status">
-      @if (isLoading()) { Atualizando análise… } @else if (loadFailed()) { Não foi possível carregar a análise. } @else { Fonte prevista: focos de calor (INPE/NASA FIRMS) × avistamentos }
+      @if (isLoading()) { Atualizando análise… } @else if (loadFailed()) { Não foi possível carregar a análise. } @else { Focos de calor e avistamentos no período selecionado }
     </span>
   </div>
 
@@ -85,28 +83,19 @@
         <h2 id="monthly-title">Focos de calor e avistamentos por mês</h2>
       </div>
     </div>
-    <p class="chart-card__status">Os avistamentos tendem a cair um mês depois do pico de focos · faixa sombreada: temporada de fogo</p>
+    <p class="chart-card__status">Compare a quantidade de focos de calor e avistamentos em cada mês.</p>
     <div class="analysis-chart" [attr.aria-busy]="isLoading()">
       <canvas #monthlyCanvas role="img" aria-label="Barras de focos de calor por mês e linhas de avistamentos do ano selecionado e do ano anterior"></canvas>
     </div>
   </article>
 
   <div class="chart-grid">
-    <article class="chart-card" aria-labelledby="event-title">
-      <p class="card-heading__label">ANTES × DEPOIS DO FOGO</p>
-      <h2 id="event-title">O que acontece nas semanas após o primeiro foco</h2>
-      <p class="chart-card__status">Média das câmeras com foco a até 10 km · 100 = média das 8 semanas anteriores</p>
-      <div class="analysis-chart" [attr.aria-busy]="isLoading()">
-        <canvas #eventCanvas role="img" aria-label="Índice de avistamentos nas semanas antes e depois do primeiro foco de calor"></canvas>
-      </div>
-    </article>
-
     <article class="chart-card" aria-labelledby="distance-title">
-      <p class="card-heading__label">DISTÂNCIA DO FOGO</p>
-      <h2 id="distance-title">Quanto mais perto do fogo, menos registros</h2>
-      <p class="chart-card__status">Avistamentos por 100 câmeras-dia, pela distância ao foco de calor mais próximo</p>
+      <p class="card-heading__label">PROXIMIDADE DOS FOCOS</p>
+      <h2 id="distance-title">Onde os avistamentos acontecem em relação ao fogo?</h2>
+      <p class="chart-card__status">Percentual de registros em cada faixa de distância do foco mais próximo.</p>
       <div class="analysis-chart" [attr.aria-busy]="isLoading()">
-        <canvas #distanceCanvas role="img" aria-label="Avistamentos por 100 câmeras-dia segundo a distância ao foco de calor mais próximo"></canvas>
+        <canvas #distanceCanvas role="img" aria-label="Percentual de avistamentos segundo a distância ao foco de calor mais próximo"></canvas>
       </div>
     </article>
   </div>
