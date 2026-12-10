@@ -13,12 +13,14 @@ export interface DetectionResult {
 
 @Injectable({ providedIn: 'root' })
 export class SightingDetectionService {
-  async detect(file: File): Promise<DetectionResult> {
+  async detect(file: File, latitude: number, longitude: number): Promise<DetectionResult> {
     const formData = new FormData();
 
     ['file', 'image', 'imagem'].forEach((fieldName) => {
       formData.append(fieldName, file, file.name);
     });
+    formData.append('lat', latitude.toFixed(6));
+    formData.append('long', longitude.toFixed(6));
 
     const response = await fetch('/detectar', {
       method: 'POST',
@@ -34,7 +36,7 @@ export class SightingDetectionService {
 
     return {
       recognized: Boolean(data.arara_presente),
-      label: data.arara_presente ? 'Arara-Azul reconhecida' : 'Arara-Azul não identificada',
+      label: data.arara_presente ? 'Arara-Azul reconhecida e registro enviado' : 'Arara-Azul não identificada',
       processedImageUrl: data.url_s3?.trim() ? data.url_s3 : null,
     };
   }

@@ -4,6 +4,21 @@
     "secure": false,
     "changeOrigin": true
   },
+  "/listagem-cameras": {
+    "target": "http://54.173.238.102:8000",
+    "secure": false,
+    "changeOrigin": true
+  },
+  "/listagem-datas": {
+    "target": "http://54.173.238.102:8000",
+    "secure": false,
+    "changeOrigin": true
+  },
+  "/listagem-imagens": {
+    "target": "http://54.173.238.102:8000",
+    "secure": false,
+    "changeOrigin": true
+  },
   "/dashboard/general/kpi": {
     "target": "http://localhost:3000",
     "secure": false,
@@ -30,6 +45,16 @@
     "changeOrigin": true
   },
   "/dashboard/map/deforestation": {
+    "target": "http://localhost:3000",
+    "secure": false,
+    "changeOrigin": true
+  },
+  "/dashboard/analysis/deforestation": {
+    "target": "http://localhost:3000",
+    "secure": false,
+    "changeOrigin": true
+  },
+  "/dashboard/analysis/fire": {
     "target": "http://localhost:3000",
     "secure": false,
     "changeOrigin": true
