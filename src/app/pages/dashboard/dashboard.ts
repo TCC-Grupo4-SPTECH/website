@@ -126,7 +126,7 @@ export class Dashboard implements AfterViewInit, OnDestroy {
         datasets: [
           { label: 'Ano atual', data: Array(12).fill(null), borderColor: '#d89d28', backgroundColor: '#d89d28', borderWidth: 3, pointRadius: 3, tension: .32 },
           { label: 'Ano passado', data: Array(12).fill(null), borderColor: '#78a7a0', backgroundColor: '#78a7a0', borderWidth: 2, pointRadius: 3, tension: .32 },
-          { label: 'Média histórica', data: Array(12).fill(null), borderColor: '#a6ad96', backgroundColor: '#a6ad96', borderWidth: 2, pointRadius: 0, tension: .32 },
+          { label: 'Média histórica', data: Array(12).fill(null), borderColor: '#a6ad96', backgroundColor: '#a6ad96', borderWidth: 2, borderDash: [6, 4], pointRadius: 4, pointStyle: 'rectRot', order: -1, tension: .32 },
         ],
       },
       options: {
@@ -134,7 +134,7 @@ export class Dashboard implements AfterViewInit, OnDestroy {
         maintainAspectRatio: false,
         layout: { padding: { bottom: 35 } },
         interaction: { mode: 'index', intersect: false },
-        plugins: { legend: { labels: { color: '#c8cdbd', boxWidth: 14, boxHeight: 3, padding: 16 } } },
+        plugins: { legend: { labels: { color: '#c8cdbd', boxWidth: 14, boxHeight: 3, padding: 16, sort: (a, b) => (a.datasetIndex ?? 0) - (b.datasetIndex ?? 0) } } },
         scales: {
           x: { ticks: { color: '#a6ad96', autoSkip: false, maxRotation: 0 }, grid: { color: '#203228' } },
           y: { beginAtZero: true, title: { display: true, text: 'Avistamentos', color: '#a6ad96' }, ticks: { color: '#a6ad96', precision: 0 }, grid: { color: '#2e3d31' } },
@@ -200,10 +200,10 @@ export class Dashboard implements AfterViewInit, OnDestroy {
 
   private async loadWeatherMarkers(): Promise<void> {
     const pantanalCoordinates = [
-      [-18.999, -57.641],
-      [-19.6, -56.95],
-      [-20.3, -56.7],
-      [-18.4, -56.1],
+      [-19.006075122538938, -57.65317871635107],
+      [-16.264916395401652, -56.627785890521004],
+      [-21.127760441207496, -56.48794424424241],
+      [-20.46357048080101, -54.620771171800165],
     ] as const;
 
     try {
@@ -231,16 +231,16 @@ export class Dashboard implements AfterViewInit, OnDestroy {
   }
 
   private toDailyForecast(weather: WeatherForecastPoint): DailyWeather[] {
-    return weather.forecast.forecastday.map((forecastDay, index) => {
+    return weather.forecast.map((forecastDay, index) => {
       const date = new Date(`${forecastDay.date}T12:00:00`);
       return {
         day: index === 0 ? 'Hoje' : new Intl.DateTimeFormat('pt-BR', { weekday: 'short' }).format(date).replace('.', ''),
         date: new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' }).format(date),
-        temperature: Math.round(forecastDay.day.avgtemp_c),
-        windSpeed: Math.round(forecastDay.day.maxwind_kph),
-        precipitation: Math.round(forecastDay.day.daily_chance_of_rain),
-        condition: forecastDay.day.condition.text,
-        conditionIcon: this.normalizeWeatherIcon(forecastDay.day.condition.icon),
+        temperature: Math.round(forecastDay.averageTemperatureCelsius),
+        windSpeed: Math.round(forecastDay.maxWindKph),
+        precipitation: Math.round(forecastDay.rainChancePercentage),
+        condition: forecastDay.condition.text,
+        conditionIcon: this.normalizeWeatherIcon(forecastDay.condition.icon),
       };
     });
   }
@@ -313,29 +313,34 @@ export class Dashboard implements AfterViewInit, OnDestroy {
   private addOriginalFeaturesInBatches(collection: SightingFeatureCollection): Promise<void> {
     const batchSize = 40;
     let index = 0;
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const addNextBatch = (): void => {
         if (this.destroyed || !this.sightingLayer) {
           resolve();
           return;
         }
 
-      const batch = collection.features.slice(index, index + batchSize);
-      this.sightingLayer.addData({ type: 'FeatureCollection', features: batch } as SightingFeatureCollection);
-      index += batch.length;
-        if (index < collection.features.length) {
-          requestAnimationFrame(addNextBatch);
-          return;
-        }
+        // Errors in a scheduled frame must reject the pending load as well.
+        try {
+          const batch = collection.features.slice(index, index + batchSize);
+          this.sightingLayer.addData({ type: 'FeatureCollection', features: batch } as SightingFeatureCollection);
+          index += batch.length;
+          if (index < collection.features.length) {
+            requestAnimationFrame(addNextBatch);
+            return;
+          }
 
-        resolve();
+          resolve();
+        } catch (error) {
+          reject(error);
+        }
       };
       requestAnimationFrame(addNextBatch);
     });
   }
 
   private getSightingStyle(feature: SightingFeature): L.PathOptions {
-    const intensity = feature.properties.num_areas ?? 1;
+    const intensity = feature.properties?.num_areas ?? 1;
     return {
       color: '#e78965',
       fillColor: '#cf6043',

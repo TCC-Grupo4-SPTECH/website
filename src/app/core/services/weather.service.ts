@@ -16,21 +16,18 @@ export interface WeatherPoint {
   };
 }
 
-export interface WeatherForecastPoint extends WeatherPoint {
-  forecast: {
-    forecastday: Array<{
-      date: string;
-      day: {
-        avgtemp_c: number;
-        maxwind_kph: number;
-        daily_chance_of_rain: number;
-        condition: {
-          text: string;
-          icon: string;
-        };
-      };
-    }>;
-  };
+export interface WeatherForecastPoint {
+  location: { name: string };
+  forecast: Array<{
+    date: string;
+    averageTemperatureCelsius: number;
+    maxWindKph: number;
+    rainChancePercentage: number;
+    condition: {
+      text: string;
+      icon: string;
+    };
+  }>;
 }
 
 interface WeatherResponse {
@@ -50,7 +47,7 @@ export class WeatherService {
 
   async getForecast(coordinates: readonly [number, number], days = 3): Promise<WeatherForecastPoint | null> {
     const params = new URLSearchParams({ coordinates: `${coordinates[0]},${coordinates[1]}`, days: String(days) });
-    const response = await fetch(`/dashboard/weather/current?${params}`);
+    const response = await fetch(`/dashboard/weather/predict?${params}`);
     if (!response.ok) throw new Error(`Could not load forecast (${response.status})`);
     return Object.values((await response.json() as { data: Record<string, WeatherForecastPoint> }).data)[0] ?? null;
   }

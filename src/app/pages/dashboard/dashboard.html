@@ -52,7 +52,7 @@
 
     <div class="kpis">
       @if (dashboardKpis(); as kpis) {
-        <article class="kpi-card"><p>TOTAL DE AVISTAMENTOS ANUAL</p><strong>{{ formatNumber(kpis.totalAnnualSightings) }}</strong><span>avistamentos registrados em {{ kpis.year }}</span></article>
+        <article class="kpi-card"><p>TOTAL DE AVISTAMENTOS ANUAL</p><strong>{{ formatNumber(kpis.sightingsComparedToPreviousYear.current) }}</strong><span>avistamentos registrados em {{ kpis.year }}</span></article>
         <article class="kpi-card"><p>AVISTAMENTOS EM RELAÇÃO AO ANO PASSADO</p><strong>{{ formatPercentage(kpis.sightingsComparedToPreviousYear.percentage, true) }} <em>{{ formatDifference(kpis.sightingsComparedToPreviousYear.difference) }}</em></strong><span>{{ formatNumber(kpis.sightingsComparedToPreviousYear.current) }} vs. {{ formatNumber(kpis.sightingsComparedToPreviousYear.previous) }} no mesmo período</span></article>
         <article class="kpi-card"><p>AVISTAMENTOS EM ÁREAS AFETADAS</p><strong>{{ formatPercentage(kpis.sightingsInAffectedAreas.percentage) }}</strong><span>{{ formatNumber(kpis.sightingsInAffectedAreas.count) }} em áreas com desmatamento ou queimadas</span></article>
         <article class="kpi-card"><p>AVISTAMENTOS FORA DO HABITAT</p><strong>{{ formatPercentage(kpis.sightingsOutsideHabitat.percentage) }} <em>{{ formatNumber(kpis.sightingsOutsideHabitat.count) }}</em></strong><span>avistamentos identificados fora do habitat</span></article>
