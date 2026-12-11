@@ -44,14 +44,68 @@
       background: var(--avidata-accent-light);
     }
   }
+
+  &__link--active {
+    color: var(--avidata-accent-light);
+  }
+
+  &__dropdown {
+    position: relative;
+  }
+
+  &__dropdown--active > &__dropdown-toggle {
+    color: var(--avidata-accent-light);
+  }
+
+  &__dropdown-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    list-style: none;
+    cursor: pointer;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &::after {
+      width: 0.35rem;
+      height: 0.35rem;
+      border-right: 1px solid currentColor;
+      border-bottom: 1px solid currentColor;
+      transform: translateY(-0.1rem) rotate(45deg);
+      content: '';
+    }
+  }
+
+  &__dropdown-panel {
+    position: absolute;
+    z-index: 1200;
+    inset-block-start: calc(100% + 0.5rem);
+    inset-inline-start: 0;
+    display: grid;
+    min-width: 9rem;
+    padding: 0.25rem;
+    border: 1px solid var(--avidata-input-border);
+    border-radius: 0.4rem;
+    background: var(--avidata-card-bg);
+    box-shadow: 0 0.5rem 1.2rem #0006;
+
+    a {
+      padding: 0.5rem 0.75rem;
+    }
+  }
 }
 
 @media (max-width: 500px) {
   .app-header {
+    flex-wrap: wrap;
+    gap: 0.65rem 1.5rem;
     padding: 1rem;
 
     &__nav {
-      gap: 0.8rem;
+      flex-wrap: wrap;
+      gap: 0.5rem 0.7rem;
       font-size: 0.83rem;
     }
 

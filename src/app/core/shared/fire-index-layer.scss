@@ -1,0 +1,46 @@
+.fire-index {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.8rem;
+  margin: var(--fire-index-margin, 0.75rem 0 0);
+  color: var(--avidata-text-muted);
+  font-size: 0.75rem;
+}
+
+.fire-index__legend,
+.fire-index__legend span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.fire-index__ramp {
+  width: 3.2rem;
+  height: 0.5rem;
+  border-radius: 2px;
+}
+
+.fire-index__cell {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 2px;
+}
+
+.fire-index__cell--uniform {
+  background: #fff1a6;
+}
+
+.fire-index__status {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.fire-index__status button {
+  color: var(--avidata-accent-light);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-decoration: underline;
+}

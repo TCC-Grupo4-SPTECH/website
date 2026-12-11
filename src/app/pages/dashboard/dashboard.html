@@ -9,71 +9,142 @@
 
   <div class="dashboard__overview">
     <article class="map-card">
-      <div class="card-heading">
-        <div>
-          <p class="card-heading__label">Registros no território</p>
-        </div>
-        <div class="map-card__legend" aria-label="Legenda do mapa">
-          <span><i class="legend-dot legend-dot--macaw"></i>Araras detectadas</span>
-          <span><i class="legend-dot legend-dot--alert"></i>Desmatamento</span>
-        </div>
-      </div>
-      <p class="map-card__loading" aria-live="polite">
-        @if (isLoadingSightings()) {
-          Carregando registros de araras…
-        } @else {
-          {{ loadedSightings() }} registros de araras
-        }
-        <span aria-hidden="true"> · </span>
-        @if (isLoadingDeforestation()) {
-          Carregando desmatamento da API…
-        } @else if (deforestationLoadFailed()) {
-          Desmatamento indisponível
-        } @else {
-          {{ formatNumber(loadedDeforestationAreas()) }} áreas de desmatamento
-        }
-      </p>
+      <p class="card-heading__label">Registros no território</p>
       <div class="map-container">
-        <div #mapElement class="map" aria-label="Mapa interativo com pontos de avistamento de araras-azuis"></div>
-        @if (isLoadingDeforestation()) {
-          <div class="map-loading" role="status" aria-live="polite">
-            <span class="map-loading__spinner" aria-hidden="true"></span>
-            <strong>Carregando áreas desmatadas</strong>
-            <small>Buscando e preparando a camada do mapa…</small>
-          </div>
-        } @else if (deforestationLoadFailed()) {
-          <div class="map-loading map-loading--error" role="alert">
-            <strong>Não foi possível carregar o desmatamento</strong>
-            <button type="button" (click)="retryDeforestation()">Tentar novamente</button>
-          </div>
-        }
+        <div #mapElement class="map" aria-label="Mapa do índice de focos, desmatamento e avistamentos de araras-azuis"></div>
+      </div>
+      <div class="map-card__legend" role="group" aria-label="Camadas do mapa">
+        <div class="map-card__layer">
+          <button class="map-card__toggle" type="button" [attr.aria-pressed]="macawsVisible()" (click)="toggleMacaws()">
+            <i class="legend-dot legend-dot--macaw" aria-hidden="true"></i>
+            Araras detectadas
+          </button>
+          <p class="map-card__layer-detail" aria-live="polite">
+            @if (isLoadingSightings()) {
+              Carregando…
+            } @else {
+              {{ formatNumber(loadedSightings()) }} registros
+            }
+          </p>
+        </div>
+        <div class="map-card__layer">
+          <button class="map-card__toggle" type="button" [attr.aria-pressed]="deforestationVisible()" (click)="toggleDeforestation()">
+            <i class="legend-dot legend-dot--alert" aria-hidden="true"></i>
+            Desmatamento
+          </button>
+          <p class="map-card__layer-detail" aria-live="polite">
+            @if (isLoadingDeforestation()) {
+              Carregando…
+            } @else if (deforestationLoadFailed()) {
+              Indisponível
+              <button class="map-card__retry" type="button" (click)="retryDeforestation()">Tentar novamente</button>
+            } @else {
+              {{ formatNumber(loadedDeforestationAreas()) }} áreas mapeadas
+            }
+          </p>
+        </div>
+        <div class="map-card__layer map-card__layer--fire">
+          <button class="map-card__toggle" type="button" [attr.aria-pressed]="fireIndex.visible()" (click)="fireIndex.setVisible(!fireIndex.visible())">
+            <i class="legend-gradient" [style.background]="fireIndex.gradient" aria-hidden="true"></i>
+            Índice de focos
+          </button>
+          <app-fire-index-layer #fireIndex />
+        </div>
       </div>
     </article>
 
-    <div class="kpis">
-      @if (dashboardKpis(); as kpis) {
-        <article class="kpi-card"><p>TOTAL DE AVISTAMENTOS ANUAL</p><strong>{{ formatNumber(kpis.sightingsComparedToPreviousYear.current) }}</strong><span>avistamentos registrados em {{ kpis.year }}</span></article>
-        <article class="kpi-card"><p>AVISTAMENTOS EM RELAÇÃO AO ANO PASSADO</p><strong>{{ formatPercentage(kpis.sightingsComparedToPreviousYear.percentage, true) }} <em>{{ formatDifference(kpis.sightingsComparedToPreviousYear.difference) }}</em></strong><span>{{ formatNumber(kpis.sightingsComparedToPreviousYear.current) }} vs. {{ formatNumber(kpis.sightingsComparedToPreviousYear.previous) }} no mesmo período</span></article>
-        <article class="kpi-card"><p>AVISTAMENTOS EM ÁREAS AFETADAS</p><strong>{{ formatPercentage(kpis.sightingsInAffectedAreas.percentage) }}</strong><span>{{ formatNumber(kpis.sightingsInAffectedAreas.count) }} em áreas com desmatamento ou queimadas</span></article>
-        <article class="kpi-card"><p>AVISTAMENTOS FORA DO HABITAT</p><strong>{{ formatPercentage(kpis.sightingsOutsideHabitat.percentage) }} <em>{{ formatNumber(kpis.sightingsOutsideHabitat.count) }}</em></strong><span>avistamentos identificados fora do habitat</span></article>
-      } @else {
-        <article class="kpi-card"><p>TOTAL DE AVISTAMENTOS ANUAL</p><strong>—</strong><span>{{ kpiLoadFailed() ? 'indicadores indisponíveis' : 'carregando indicadores' }}</span></article>
-        <article class="kpi-card"><p>AVISTAMENTOS EM RELAÇÃO AO ANO PASSADO</p><strong>—</strong><span>{{ kpiLoadFailed() ? 'indicadores indisponíveis' : 'carregando indicadores' }}</span></article>
-        <article class="kpi-card"><p>AVISTAMENTOS EM ÁREAS AFETADAS</p><strong>—</strong><span>{{ kpiLoadFailed() ? 'indicadores indisponíveis' : 'carregando indicadores' }}</span></article>
-        <article class="kpi-card"><p>AVISTAMENTOS FORA DO HABITAT</p><strong>—</strong><span>{{ kpiLoadFailed() ? 'indicadores indisponíveis' : 'carregando indicadores' }}</span></article>
-      }
-      @let environmental = environmentalKpis();
-      <article class="kpi-card">
-        <p>CRESCIMENTO DO DESMATAMENTO</p>
-        <strong>{{ formatPercentage(environmental.deforestationGrowth.percentage, true) }}</strong>
-        <span>em relação ao ano anterior @if (environmental.deforestationGrowth.mocked) { · Dados simulados }</span>
+    <section class="kpis" aria-label="Indicadores do Pantanal">
+      @let kpis = dashboardKpis();
+      @let comparison = kpis?.sightingsComparedToPreviousYear;
+      @let kpiStatus = kpiLoadFailed() ? 'Indicador indisponível' : 'Carregando indicador…';
+      <article class="kpi-card kpi-card--sightings">
+        <h2 class="kpi-card__label">Total de avistamentos</h2>
+        <strong class="kpi-card__value">{{ comparison ? formatNumber(comparison.current) : '—' }}</strong>
+        <p class="kpi-card__detail">{{ kpis ? 'Avistamentos registrados em ' + kpis.year : kpiStatus }}</p>
+      </article>
+      <article class="kpi-card kpi-card--sightings">
+        <h2 class="kpi-card__label">Variação anual de avistamentos</h2>
+        <div class="kpi-card__metric">
+          <strong class="kpi-card__value">{{ comparison && comparison.previous > 0 ? formatPercentage(comparison.percentage, true) : '—' }}</strong>
+          @if (comparison) {
+            <span class="kpi-card__delta">{{ formatDifference(comparison.difference) }} avistamentos</span>
+          }
+        </div>
+        <p class="kpi-card__detail">
+          @if (kpis && comparison) {
+            {{ formatNumber(comparison.current) }} em {{ kpis.year }} e {{ formatNumber(comparison.previous) }} em {{ kpis.year - 1 }}
+            @if (comparison.previous === 0) { · Sem base para calcular a variação percentual }
+          } @else {
+            {{ kpiStatus }}
+          }
+        </p>
+      </article>
+      <article class="kpi-card kpi-card--affected">
+        <h2 class="kpi-card__label">Avistamentos em áreas afetadas</h2>
+        <strong class="kpi-card__value">{{ kpis ? formatPercentage(kpis.sightingsInAffectedAreas.percentage) : '—' }}</strong>
+        <p class="kpi-card__detail">
+          @if (kpis) {
+            {{ formatNumber(kpis.sightingsInAffectedAreas.count) }} de {{ formatNumber(kpis.sightingsComparedToPreviousYear.current) }} em áreas com desmatamento ou queimadas
+          } @else {
+            {{ kpiStatus }}
+          }
+        </p>
       </article>
       <article class="kpi-card">
-        <p>TENDÊNCIA DE QUEIMADAS</p>
-        <strong class="kpi-card__trend">{{ environmental.fireTrend.trend === 'increase' ? 'Em aumento' : 'Início' }}</strong>
-        <span>nos territórios monitorados @if (environmental.fireTrend.mocked) { · Dados simulados }</span>
+        <h2 class="kpi-card__label">Avistamentos fora do habitat</h2>
+        <strong class="kpi-card__value">{{ kpis ? formatPercentage(kpis.sightingsOutsideHabitat.percentage) : '—' }}</strong>
+        <p class="kpi-card__detail">
+          @if (kpis) {
+            {{ formatNumber(kpis.sightingsOutsideHabitat.count) }} de {{ formatNumber(kpis.sightingsComparedToPreviousYear.current) }} registrados fora do habitat
+          } @else {
+            {{ kpiStatus }}
+          }
+        </p>
       </article>
-    </div>
+      <article class="kpi-card kpi-card--fire-index" aria-labelledby="fire-index-kpi-title">
+        @let summary = fireIndexSummary();
+        @if (summary) {
+          <div class="fire-index-kpi__average">
+            <h2 class="kpi-card__label" id="fire-index-kpi-title">Detecção de focos de calor</h2>
+            @if (summary.averageIndex !== null) {
+              <strong class="kpi-card__value">{{ fireIndexFormat.format(summary.averageIndex) }}</strong>
+              <p class="kpi-card__detail">Probabilidade média nas células com previsão em {{ summary.date.split('-').reverse().join('/') }}</p>
+            } @else {
+              <p class="kpi-card__detail">Sem previsão em {{ summary.date.split('-').reverse().join('/') }}</p>
+            }
+          </div>
+          @if (summary.topCells.length) {
+            <div class="fire-index-kpi__ranking">
+              <h3 id="fire-index-ranking-title">Células com maior probabilidade</h3>
+              <ol class="fire-index-kpi__cells" aria-labelledby="fire-index-ranking-title">
+                @for (cell of summary.topCells; track cell.cell) {
+                  <li>
+                    <button type="button" title="Centralizar no mapa" (click)="fireIndex.focusCell(cell.cell)">
+                      <span class="fire-index-kpi__position" aria-hidden="true">{{ $index + 1 }}º</span>
+                      <span>Célula {{ cell.cell }}</span>
+                      <b>{{ fireIndexFormat.format(cell.index) }}</b>
+                    </button>
+                  </li>
+                }
+              </ol>
+            </div>
+          }
+        } @else {
+          <div class="fire-index-kpi__average">
+            <h2 class="kpi-card__label" id="fire-index-kpi-title">Detecção de focos de calor</h2>
+            <p class="kpi-card__detail" role="status">
+              @if (fireIndexSummaryFailed()) {
+                Previsão indisponível
+              } @else if (summary === null) {
+                Sem previsão para hoje
+              } @else {
+                Carregando previsão…
+              }
+            </p>
+          </div>
+        }
+      </article>
+    </section>
   </div>
 
   <section class="weather-strip" aria-label="Previsão climática para os próximos três dias">

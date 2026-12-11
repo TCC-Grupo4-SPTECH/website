@@ -1,0 +1,32 @@
+<div class="fire-index">
+  @if (dateLabel(); as date) {
+    <span>Índice de {{ date }}</span>
+  }
+  <div class="fire-index__legend">
+    @if (range(); as limits) {
+      <span class="fire-index__range">
+        Probabilidade de detecção
+        {{ limits.min }}
+        @if (limits.min !== limits.max) {
+          <i class="fire-index__ramp" [style.background]="gradient" aria-hidden="true"></i>
+          {{ limits.max }}
+        } @else {
+          <i class="fire-index__cell fire-index__cell--uniform" aria-hidden="true"></i>
+        }
+      </span>
+    }
+    <span><i class="fire-index__cell" [style.background-color]="missingColor" aria-hidden="true"></i> Sem previsão</span>
+  </div>
+  @if (status() !== 'ready') {
+    <p class="fire-index__status" role="status">
+      @switch (status()) {
+        @case ('loading') { Carregando o índice diário… }
+        @case ('error') {
+          Não foi possível carregar o índice de focos.
+          <button type="button" (click)="load()">Tentar novamente</button>
+        }
+      @case ('empty') { Sem previsão para hoje. }
+      }
+    </p>
+  }
+</div>

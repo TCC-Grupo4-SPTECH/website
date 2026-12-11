@@ -1,8 +1,17 @@
 <header class="app-header">
   <a class="app-header__logo" routerLink="/">AVIDATA</a>
   <nav class="app-header__nav" aria-label="Navegação principal">
+    <details #dashboardMenu class="app-header__dropdown" routerLinkActive="app-header__dropdown--active"
+      (keydown.escape)="dashboardMenu.open = false; dashboardToggle.focus()">
+      <summary #dashboardToggle class="app-header__link app-header__dropdown-toggle">Dashboard</summary>
+      <div class="app-header__dropdown-panel">
+        <a class="app-header__link" routerLink="/dashboard" routerLinkActive="app-header__link--active"
+          ariaCurrentWhenActive="page" (click)="dashboardMenu.open = false">Geral</a>
+        <a class="app-header__link" routerLink="/analises" routerLinkActive="app-header__link--active"
+          ariaCurrentWhenActive="location" (click)="dashboardMenu.open = false">Análise</a>
+      </div>
+    </details>
     <a class="app-header__link" routerLink="/avistamentos">Câmeras</a>
-    <a class="app-header__link" routerLink="/analises/queimadas">Análises</a>
     <a class="app-header__link app-header__link--primary" routerLink="/avistamento">Enviar avistamento</a>
   </nav>
 </header>

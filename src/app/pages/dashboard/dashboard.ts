@@ -1,11 +1,13 @@
-import { AfterViewInit, Component, ElementRef, OnDestroy, ViewChild, computed, inject, signal } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, OnDestroy, ViewChild, inject, signal } from '@angular/core';
 import * as L from 'leaflet';
 import { Chart, LineController, LineElement, PointElement, CategoryScale, LinearScale, Legend, Tooltip, Plugin } from 'chart.js';
 import { DashboardHistoryService } from '../../core/services/dashboard-history.service';
 import { DashboardKpis, DashboardKpiService } from '../../core/services/dashboard-kpi.service';
+import { FireAnalysisService, FireIndexSummary } from '../../core/services/fire-analysis.service';
 import { MacawFeature, MacawFeatureCollection, MacawGeoJsonService } from '../../core/services/macaw-geojson.service';
 import { SightingFeature, SightingFeatureCollection, SightingGeoJsonService } from '../../core/services/sighting-geojson.service';
 import { WeatherForecastPoint, WeatherPoint, WeatherService } from '../../core/services/weather.service';
+import { FireIndexLayer } from '../../core/shared/fire-index-layer';
 
 interface DailyWeather {
   day: string;
@@ -48,10 +50,12 @@ const breedingSeasonPlugin: Plugin<'line'> = {
 
 @Component({
   selector: 'app-dashboard',
+  imports: [FireIndexLayer],
   templateUrl: './dashboard.html',
-  styleUrl: './dashboard.scss',
+  styleUrls: ['./dashboard.scss', './dashboard-kpis.scss'],
 })
 export class Dashboard implements AfterViewInit, OnDestroy {
+  @ViewChild(FireIndexLayer) private readonly fireIndexLayer?: FireIndexLayer;
   @ViewChild('mapElement') private readonly mapElement?: ElementRef<HTMLDivElement>;
   @ViewChild('chartCanvas') private readonly chartCanvas?: ElementRef<HTMLCanvasElement>;
   protected readonly isLoadingHistory = signal(true);
@@ -63,16 +67,18 @@ export class Dashboard implements AfterViewInit, OnDestroy {
   protected readonly isLoadingWeatherForecast = signal(true);
   protected readonly isLoadingSightings = signal(true);
   protected readonly isLoadingDeforestation = signal(true);
+  protected readonly macawsVisible = signal(true);
+  protected readonly deforestationVisible = signal(true);
   protected readonly deforestationLoadFailed = signal(false);
   protected readonly kpiLoadFailed = signal(false);
   protected readonly dashboardKpis = signal<DashboardKpis | null>(null);
-  protected readonly environmentalKpis = computed(() => ({
-    deforestationGrowth: this.dashboardKpis()?.deforestationGrowth ?? { percentage: 12.4, mocked: true },
-    fireTrend: this.dashboardKpis()?.fireTrend ?? { trend: 'increase', mocked: true },
-  }));
+  protected readonly fireIndexSummary = signal<FireIndexSummary | null | undefined>(undefined);
+  protected readonly fireIndexSummaryFailed = signal(false);
+  protected readonly fireIndexFormat = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 3 });
   private readonly macawGeoJsonService = inject(MacawGeoJsonService);
   private readonly sightingGeoJsonService = inject(SightingGeoJsonService);
   private readonly dashboardKpiService = inject(DashboardKpiService);
+  private readonly fireAnalysisService = inject(FireAnalysisService);
   private readonly weatherService = inject(WeatherService);
   private readonly dashboardHistoryService = inject(DashboardHistoryService);
   private historyChart?: Chart<'line', (number | null)[], string>;
@@ -89,6 +95,7 @@ export class Dashboard implements AfterViewInit, OnDestroy {
     this.createHistoryChart();
     void this.loadHistory();
     void this.loadDashboardKpis();
+    void this.loadFireIndexSummary();
   }
 
   ngOnDestroy(): void {
@@ -150,6 +157,22 @@ export class Dashboard implements AfterViewInit, OnDestroy {
     void this.loadOriginalMapLayer();
   }
 
+  protected toggleMacaws(): void {
+    this.macawsVisible.update((visible) => !visible);
+    this.setLayerVisibility(this.macawLayer, this.macawsVisible());
+  }
+
+  protected toggleDeforestation(): void {
+    this.deforestationVisible.update((visible) => !visible);
+    this.setLayerVisibility(this.sightingLayer, this.deforestationVisible());
+  }
+
+  private setLayerVisibility(layer: L.Layer | undefined, visible: boolean): void {
+    if (!this.map || !layer) return;
+    if (visible) this.map.addLayer(layer);
+    else this.map.removeLayer(layer);
+  }
+
   protected formatNumber(value: number): string {
     return new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 }).format(value);
   }
@@ -176,13 +199,17 @@ export class Dashboard implements AfterViewInit, OnDestroy {
       },
     ).addTo(this.map);
     this.addStateBoundaries();
-    this.sightingRenderer = L.canvas({ padding: 0.2 });
+    const deforestationPane = this.map.createPane('deforestation');
+    deforestationPane.style.zIndex = '395';
+    deforestationPane.style.pointerEvents = 'none';
+    this.sightingRenderer = L.canvas({ padding: 0.2, pane: 'deforestation' });
     this.sightingLayer = L.geoJSON(undefined, {
       style: (feature) => this.getSightingStyle(feature as SightingFeature),
     }).addTo(this.map);
     this.macawLayer = L.geoJSON(undefined, {
       pointToLayer: (feature, latlng) => this.createMacawMarker(feature as MacawFeature, latlng),
     }).addTo(this.map);
+    this.fireIndexLayer?.initialize(this.map);
     void this.loadOriginalMapLayer();
     void this.loadMacaws();
     void this.loadWeatherMarkers();
@@ -195,6 +222,15 @@ export class Dashboard implements AfterViewInit, OnDestroy {
       if (!this.destroyed) this.dashboardKpis.set(kpis);
     } catch {
       if (!this.destroyed) this.kpiLoadFailed.set(true);
+    }
+  }
+
+  private async loadFireIndexSummary(): Promise<void> {
+    try {
+      const summary = await this.fireAnalysisService.getDailyFireIndexSummary();
+      if (!this.destroyed) this.fireIndexSummary.set(summary);
+    } catch {
+      if (!this.destroyed) this.fireIndexSummaryFailed.set(true);
     }
   }
 
@@ -284,7 +320,9 @@ export class Dashboard implements AfterViewInit, OnDestroy {
       this.macawLayer.addData(collection);
       this.loadedSightings.set(collection.features.length);
       const bounds = this.macawLayer.getBounds();
-      if (bounds.isValid()) this.map?.fitBounds(bounds, { padding: [18, 18], maxZoom: 7 });
+      if (bounds.isValid() && this.map?.hasLayer(this.macawLayer) && !this.fireIndexLayer?.hasFittedMap) {
+        this.map?.fitBounds(bounds, { padding: [18, 18], maxZoom: 7 });
+      }
     } catch {
       // Keep the base map available if macaw data cannot be loaded.
     } finally {
@@ -346,6 +384,7 @@ export class Dashboard implements AfterViewInit, OnDestroy {
       fillColor: '#cf6043',
       fillOpacity: Math.min(0.75, 0.28 + intensity * 0.04),
       weight: 1,
+      interactive: false,
       renderer: this.sightingRenderer,
     };
   }

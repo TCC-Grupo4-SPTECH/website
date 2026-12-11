@@ -13,6 +13,7 @@ export const routes: Routes = [
     path: 'avistamentos/:cameraId',
     loadComponent: () => import('./pages/sightings/camera-sightings/camera-sightings').then((module) => module.CameraSightings),
   },
+  { path: 'analises', redirectTo: 'analises/queimadas', pathMatch: 'full' },
   { 
     path: 'analises/queimadas', loadComponent: () => import('./pages/analysis/fire-analysis/fire-analysis').then((m) => m.FireAnalysisPage) 
   },

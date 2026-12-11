@@ -4,7 +4,8 @@
       <h1 id="analysis-title">Influência das queimadas</h1>
       <p class="dashboard__intro">Como os focos de calor se relacionam com os registros de arara-azul nas câmeras monitoradas.</p>
     </div>
-    <nav class="analysis-tabs" aria-label="Análises ambientais">
+    <nav class="analysis-tabs" aria-label="Dashboard e análises ambientais">
+      <a class="analysis-tabs__link" routerLink="/dashboard">Dashboard</a>
       <a class="analysis-tabs__link" routerLink="/analises/queimadas" routerLinkActive="analysis-tabs__link--active">Queimadas</a>
       <a class="analysis-tabs__link" routerLink="/analises/desmatamento" routerLinkActive="analysis-tabs__link--active">Desmatamento</a>
     </nav>
@@ -26,36 +27,33 @@
       </select>
     </label>
     <span class="filters__status" role="status">
-      @if (isLoading()) { Atualizando análise… } @else if (loadFailed()) { Não foi possível carregar a análise. } @else { Focos de calor e avistamentos no período selecionado }
+      @if (isLoading()) {
+        Atualizando análise…
+      } @else if (loadFailed()) {
+        Não foi possível carregar a análise histórica.
+        <button class="filters__retry" type="button" (click)="load()">Tentar novamente</button>
+      } @else {
+        Focos de calor e avistamentos no período selecionado
+      }
     </span>
   </div>
 
   <div class="dashboard__overview">
     <article class="map-card">
       <div class="card-heading">
-        <p class="card-heading__label">Focos de calor × câmeras</p>
-        <div class="map-card__legend" aria-label="Legenda do mapa">
-          <span><i class="legend-dot legend-dot--fire"></i>Focos de calor</span>
-          <span><i class="legend-dot legend-dot--macaw"></i>Câmeras</span>
-          <span><i class="legend-ring"></i>Raio de análise</span>
-        </div>
+        <h2 class="card-heading__label">Índice diário de focos no Pantanal</h2>
       </div>
-      <p class="map-card__loading" aria-live="polite">
-        @if (data(); as d) { {{ d.hotspots.length }} focos em {{ year() }} · {{ d.cameras.length }} câmeras }
-      </p>
+      <div class="map-card__legend" aria-label="Legenda do mapa">
+        <span><i class="legend-dot legend-dot--fire"></i>Focos de calor</span>
+        <span><i class="legend-dot legend-dot--macaw"></i>Câmeras</span>
+        <span><i class="legend-ring"></i>Raio de análise</span>
+      </div>
+      <app-fire-index-layer />
+      @if (data(); as d) {
+        <p class="map-card__loading">{{ d.hotspots.length }} focos em {{ d.year }} · {{ d.cameras.length }} câmeras</p>
+      }
       <div class="map-container">
-        <div #mapElement class="map" aria-label="Mapa com focos de calor e câmeras monitoradas"></div>
-        @if (isLoading() && !data()) {
-          <div class="map-loading" role="status" aria-live="polite">
-            <span class="map-loading__spinner" aria-hidden="true"></span>
-            <strong>Carregando focos de calor</strong>
-          </div>
-        } @else if (loadFailed()) {
-          <div class="map-loading map-loading--error" role="alert">
-            <strong>Não foi possível carregar os focos</strong>
-            <button type="button" (click)="load()">Tentar novamente</button>
-          </div>
-        }
+        <div #mapElement class="map" aria-label="Mapa do índice diário de focos por célula, focos históricos e câmeras monitoradas"></div>
       </div>
     </article>
 

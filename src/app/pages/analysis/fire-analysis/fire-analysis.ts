@@ -3,6 +3,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
 import * as L from 'leaflet';
 import { Chart, ChartConfiguration, Plugin } from 'chart.js';
 import { FireAnalysis, FireAnalysisService } from '../../../core/services/fire-analysis.service';
+import { FireIndexLayer } from '../../../core/shared/fire-index-layer';
 import {
   COLORS,
   LEGEND_LABELS,
@@ -38,11 +39,12 @@ const fireSeasonPlugin: Plugin = {
 
 @Component({
   selector: 'app-fire-analysis',
-  imports: [RouterLink, RouterLinkActive],
+  imports: [RouterLink, RouterLinkActive, FireIndexLayer],
   templateUrl: './fire-analysis.html',
   styleUrls: ['../analysis-shared.scss', './fire-analysis.scss'],
 })
 export class FireAnalysisPage implements AfterViewInit, OnDestroy {
+  @ViewChild(FireIndexLayer) private readonly fireIndexLayer?: FireIndexLayer;
   @ViewChild('mapElement') private readonly mapElement?: ElementRef<HTMLDivElement>;
   @ViewChild('monthlyCanvas') private readonly monthlyCanvas?: ElementRef<HTMLCanvasElement>;
   @ViewChild('distanceCanvas') private readonly distanceCanvas?: ElementRef<HTMLCanvasElement>;
@@ -69,6 +71,7 @@ export class FireAnalysisPage implements AfterViewInit, OnDestroy {
     if (container) {
       this.map = createBaseMap(container);
       this.overlay = L.layerGroup().addTo(this.map);
+      this.fireIndexLayer?.initialize(this.map);
     }
     void this.load();
   }
@@ -274,7 +277,7 @@ export class FireAnalysisPage implements AfterViewInit, OnDestroy {
         .addTo(this.overlay);
     }
 
-    if (!this.hasFittedMap && data.cameras.length) {
+    if (!this.fireIndexLayer?.hasFittedMap && !this.hasFittedMap && data.cameras.length) {
       this.hasFittedMap = true;
       this.map.fitBounds(L.latLngBounds(data.cameras.map((camera) => [camera.lat, camera.lon] as [number, number])), {
         padding: [30, 30],
